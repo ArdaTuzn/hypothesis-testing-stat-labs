@@ -10,45 +10,25 @@ from scipy import stats
 # ---------------------------------------------------------------------------
 # Two-group (A/B) comparisons
 # ---------------------------------------------------------------------------
-
-def cohens_d(a: np.ndarray, b: np.ndarray) -> float:
-    """Cohen's d using the pooled standard deviation."""
-    a, b = np.asarray(a, float), np.asarray(b, float)
-    na, nb = len(a), len(b)
-    pooled = np.sqrt(((na - 1) * a.var(ddof=1) + (nb - 1) * b.var(ddof=1)) / (na + nb - 2))
-    return (a.mean() - b.mean()) / pooled
-
-
-def welch_test(a, b) -> dict:
-    """Welch's t-test (unequal variances) plus Cohen's d and a 95% CI for the mean difference."""
-    a, b = np.asarray(a, float), np.asarray(b, float)
-    res = stats.ttest_ind(a, b, equal_var=False)
-    ci = res.confidence_interval(0.95)
-    return {
-        "mean_a": a.mean(),
-        "mean_b": b.mean(),
-        "diff": a.mean() - b.mean(),
-        "ci_low": ci.low,
-        "ci_high": ci.high,
-        "t": res.statistic,
-        "df": res.df,
-        "p_value": res.pvalue,
-        "cohens_d": cohens_d(a, b),
-    }
-
-
 def permutation_test_diff_means(a, b, n_resamples: int = 10_000, seed: int = 0) -> dict:
     """Two-sided permutation test for a difference in means."""
+    np.random.seed(seed)
     a, b = np.asarray(a, float), np.asarray(b, float)
-    res = stats.permutation_test(
-        (a, b),
-        lambda x, y: np.mean(x) - np.mean(y),
-        permutation_type="independent",
-        n_resamples=n_resamples,
-        alternative="two-sided",
-        random_state=seed,
-    )
-    return {"observed_diff": res.statistic, "p_value": res.pvalue, "null_distribution": res.null_distribution}
+    nb_elt_a = a.size
+    nb_elt_b = b.size
+    signed_diff = a.mean() - b.mean()
+    obs_diff = abs(signed_diff)
+    merged = np.concatenate([a, b])
+    mean_diffs = []
+    for sim in range(n_resamples):
+        permuted = np.random.permutation(merged)
+        mean_a = permuted[:nb_elt_a].mean()
+        mean_b = permuted[nb_elt_a:].mean()
+        sample_diff = np.abs(mean_a - mean_b)
+        mean_diffs.append(sample_diff)
+    mean_diffs = np.array(mean_diffs) #to compare with a number
+    p_value = (np.sum(mean_diffs >= obs_diff) + 1) / (n_resamples + 1)
+    return {"observed_diff": signed_diff, "p_value": p_value, "null_distribution": mean_diffs}
 
 
 # ---------------------------------------------------------------------------
